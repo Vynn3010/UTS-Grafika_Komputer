@@ -6,7 +6,8 @@ Proyek UTS Grafika Komputer (CS20-3505) – Universitas Nahdlatul Ulama Blitar
 - NIM: 2455201009
 - Dosen Pengampu: Abd. Charis Fauzan, M.Kom.
 
-![Tampilan animasi](<img width="1917" height="1077" alt="image" src="https://github.com/user-attachments/assets/8c475982-3f24-471d-add6-aca2df69d5f2" />)
+[Tampilan animasi]
+( width="1917" height="1077" alt="image" src="https://github.com/user-attachments/assets/8c475982-3f24-471d-add6-aca2df69d5f2" )
 
 ## Deskripsi dan Tujuan Animasi
 
