@@ -7,6 +7,9 @@ Semua primitif digambar sendiri per piksel:
   - Transformasi 2D      : matriks homogen 3x3 (translasi, rotasi, scaling, refleksi)
 Pygame hanya dipakai untuk window, set_at/fill (menulis piksel), event, dan clock (FPS).
 
+Klik Matahari / planet / Bulan -> panel penjelasan materi (lihat materi.py): bola 3D bertekstur
+dengan texture mapping (UV), model warna, gradient, material, dan tekstur.
+
 Urutan Z-order (belakang -> depan):
   0 background + bintang statis -> 1 galaksi -> 2 garis orbit -> 3 sabuk asteroid
   -> 4 planet di belakang Matahari -> 5 Matahari + sinar -> 6 planet di depan Matahari
@@ -19,31 +22,37 @@ from functools import lru_cache, reduce
 
 import pygame
 
+from materi import BODIES, Panel
+
 # ----------------------------------------------------------------- konfigurasi
-W, H = 1280, 720
+W, H = 1440, 810  # ukuran kanvas (bisa di-maximize / F11 layar penuh)
 FPS = 60
 TILT = 0.55  # kemiringan pandangan (scaling sumbu Y) agar orbit tampak elips
 BG_COLOR = (4, 4, 14)
 ASSET_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 USE_ORBIT_IMAGE = False  # False = orbit digambar langsung dengan Midpoint Circle (default)
+HITS = {}  # area klik tiap benda langit pada frame ini: kunci -> (x, y, radius)
 ASSETS = {}  # sprite hasil impor; kosong = program memakai geometric primitives
 
+SUN_R = 52  # jari-jari Matahari di layar
+MOON_R, MOON_ORBIT = 5, 27
+
 PLANETS = [
-    # nama, jari-jari orbit, jari-jari planet, warna
-    {"name": "Merkurius", "asset": "mercury", "R": 65, "r": 4, "color": (170, 160, 150)},
-    {"name": "Venus", "asset": "venus", "R": 100, "r": 7, "color": (225, 185, 110)},
-    {"name": "Bumi", "asset": "earth", "R": 140, "r": 8, "color": (60, 130, 230), "moon": True},
-    {"name": "Mars", "asset": "mars", "R": 180, "r": 6, "color": (205, 90, 55)},
-    {"name": "Jupiter", "asset": "jupiter", "R": 245, "r": 17, "color": (215, 165, 120)},
-    {"name": "Saturnus", "asset": "saturn", "R": 315, "r": 13, "color": (230, 205, 150), "ring": True},
-    {"name": "Uranus", "asset": "uranus", "R": 375, "r": 10, "color": (140, 220, 225)},
-    {"name": "Neptunus", "asset": "neptune", "R": 435, "r": 10, "color": (70, 100, 230)},
+    # nama, jari-jari orbit, jari-jari planet (layar), warna cadangan
+    {"name": "Merkurius", "asset": "mercury", "R": 95, "r": 7, "color": (170, 160, 150)},
+    {"name": "Venus", "asset": "venus", "R": 140, "r": 11, "color": (225, 185, 110)},
+    {"name": "Bumi", "asset": "earth", "R": 190, "r": 12, "color": (60, 130, 230), "moon": True},
+    {"name": "Mars", "asset": "mars", "R": 240, "r": 9, "color": (205, 90, 55)},
+    {"name": "Jupiter", "asset": "jupiter", "R": 320, "r": 26, "color": (215, 165, 120)},
+    {"name": "Saturnus", "asset": "saturn", "R": 405, "r": 21, "color": (230, 205, 150), "ring": True},
+    {"name": "Uranus", "asset": "uranus", "R": 480, "r": 16, "color": (140, 220, 225)},
+    {"name": "Neptunus", "asset": "neptune", "R": 555, "r": 15, "color": (70, 100, 230)},
 ]
 
 
 def omega(R):
     """Kecepatan sudut orbit (rad/detik) - makin jauh makin lambat (tidak realistis)."""
-    return 1.2 * (65 / R) ** 1.5
+    return 1.2 * (95 / R) ** 1.5
 
 
 # ------------------------------------------------- transformasi (matriks 3x3)
@@ -178,7 +187,7 @@ def load_assets():
         img = load_png(p["asset"])
         if img:
             ASSETS[p["asset"]] = resize(img, p["r"] / 100)  # sprite dasar berjari-jari 100 px
-    for name, scale in (("sun", 38 / 100), ("moon", 3 / 100)):
+    for name, scale in (("sun", SUN_R / 100), ("moon", MOON_R / 100)):
         img = load_png(name)
         if img:
             ASSETS[name] = resize(img, scale)
@@ -194,7 +203,7 @@ def make_galaxy():
     Lengan kedua dibuat dengan REFLEKSI lengan pertama terhadap titik pusat."""
     rng = random.Random(7)
     mirror = reflect_origin_m()
-    stars, R_MAX = [], 720
+    stars, R_MAX = [], 820
     for _ in range(1200):
         r = R_MAX * rng.random() ** 0.8
         th = 6.5 * (r / R_MAX) + rng.gauss(0, 0.2 + 0.3 * r / R_MAX)
@@ -216,7 +225,7 @@ def make_background():
     bg = pygame.Surface((W, H))
     bg.fill(BG_COLOR)
     rng = random.Random(11)
-    for _ in range(260):
+    for _ in range(330):
         s = rng.randint(60, 150)
         put_pixel(bg, rng.randrange(W), rng.randrange(H), (s, s, s))
     return bg
@@ -269,37 +278,41 @@ def orbit_pos(center, R, ang):
 
 def draw_sun(surf, center, t):
     cx, cy = center
+    HITS["sun"] = (cx, cy, SUN_R)
     if "sun" in ASSETS:
         blit_center(surf, ASSETS["sun"], cx, cy)
     else:
-        for r, c in ((38, (200, 90, 10)), (32, (255, 160, 20)), (26, (255, 215, 60)), (18, (255, 245, 170))):
+        for r, c in ((SUN_R, (200, 90, 10)), (SUN_R - 7, (255, 160, 20)), (SUN_R - 14, (255, 215, 60)),
+                     (SUN_R - 26, (255, 245, 170))):
             fill_circle(surf, c, cx, cy, r)
-    n = 14
+    n = 16
     for k in range(n):
         ang = 0.6 * t + k * 2 * math.pi / n
-        length = 56 + 8 * math.sin(3 * t + k)
+        length = SUN_R + 22 + 10 * math.sin(3 * t + k)
         m = compose(translate_m(cx, cy), rotate_m(ang))
-        draw_line(surf, (255, 200, 60), apply(m, (42, 0)), apply(m, (length, 0)))
+        draw_line(surf, (255, 200, 60), apply(m, (SUN_R + 6, 0)), apply(m, (length, 0)))
 
 
 def draw_planet(surf, p, pos, t, font, show_labels):
     x, y = pos
     r = p["r"]
+    HITS[p["asset"]] = (x, y, int(r * 2.1) if p.get("ring") else max(r + 6, 14))
     moon_back = False
     moon_pos = None
     if p.get("moon"):
-        moon_pos = apply(compose(translate_m(x, y), scale_m(1, TILT), rotate_m(4.0 * t)), (19, 0))
+        moon_pos = apply(compose(translate_m(x, y), scale_m(1, TILT), rotate_m(4.0 * t)), (MOON_ORBIT, 0))
         moon_back = moon_pos[1] < y
+        HITS["moon"] = (moon_pos[0], moon_pos[1], max(MOON_R + 6, 12))
 
     def draw_moon():
         if "moon" in ASSETS:
             blit_center(surf, ASSETS["moon"], moon_pos[0], moon_pos[1])
         else:
-            fill_circle(surf, (190, 190, 195), moon_pos[0], moon_pos[1], 3)
+            fill_circle(surf, (190, 190, 195), moon_pos[0], moon_pos[1], MOON_R)
 
     def ring_half(front):
         m = compose(translate_m(x, y), rotate_m(-0.35), scale_m(1, 0.3))
-        for rr, col in ((22, (200, 175, 130)), (27, (150, 130, 100))):
+        for rr, col in ((int(r * 1.7), (200, 175, 130)), (int(r * 2.1), (150, 130, 100))):
             for px, py in circle_points(rr):
                 if (py > 0) == front:
                     qx, qy = apply(m, (px, py))
@@ -330,30 +343,79 @@ def draw_planet(surf, p, pos, t, font, show_labels):
 
 
 # ------------------------------------------------------------------- program
+def make_screen():
+    """Jendela bisa di-resize / maximize (kanvas ikut diskalakan); F11 = layar penuh."""
+    try:
+        return pygame.display.set_mode((W, H), pygame.RESIZABLE | pygame.SCALED)
+    except pygame.error:
+        return pygame.display.set_mode((W, H))
+
+
+def hit_test(pos):
+    """Benda langit yang diklik (yang paling kecil dipilih bila saling tumpuk, mis. Bulan di dekat Bumi)."""
+    best = None
+    for key, (x, y, r) in HITS.items():
+        if math.hypot(pos[0] - x, pos[1] - y) <= r and (best is None or r < best[1]):
+            best = (key, r)
+    return best[0] if best else None
+
+
+def open_panel(screen, key, font):
+    """Buat panel penjelasan; latar = tangkapan layar terakhir yang digelapkan."""
+    backdrop = screen.copy()
+    dim = pygame.Surface((W, H), pygame.SRCALPHA)
+    dim.fill((2, 4, 12, 205))
+    backdrop.blit(dim, (0, 0))
+    screen.blit(backdrop, (0, 0))
+    msg = font.render("Memuat tekstur " + BODIES[key]["name"] + " ...", True, (230, 236, 248))
+    screen.blit(msg, (W // 2 - msg.get_width() // 2, H // 2))
+    pygame.display.flip()
+    return Panel(key, backdrop, (W, H))
+
+
+def set_cursor(hand):
+    try:
+        pygame.mouse.set_cursor(pygame.SYSTEM_CURSOR_HAND if hand else pygame.SYSTEM_CURSOR_ARROW)
+    except (pygame.error, AttributeError):
+        pass
+
+
 def run(max_frames=None):
     pygame.init()
-    screen = pygame.display.set_mode((W, H))
+    screen = make_screen()
     pygame.display.set_caption("Tata Surya - Galaksi Bima Sakti")
     clock = pygame.time.Clock()
     load_assets()
     font = pygame.font.SysFont("arial", 14)
     big = pygame.font.SysFont("arial", 22, bold=True)
+    load_font = pygame.font.SysFont("arial", 26, bold=True)
 
     background = make_background()
     orbit_surface = make_orbit_surface()
     galaxy = make_galaxy()
     rng = random.Random(3)
-    twinkles = [(rng.randrange(W), rng.randrange(H), rng.uniform(0, 6.28)) for _ in range(35)]
-    belt = [(rng.uniform(203, 225), rng.uniform(0, 2 * math.pi)) for _ in range(170)]
+    twinkles = [(rng.randrange(W), rng.randrange(H), rng.uniform(0, 6.28)) for _ in range(45)]
+    belt = [(rng.uniform(262, 298), rng.uniform(0, 2 * math.pi)) for _ in range(190)]
 
     t, speed = 0.0, 1.0
     paused, show_labels, show_orbits = False, True, True
+    panel, hover = None, None
     frames = 0
     running = True
     while running:
         for e in pygame.event.get():
             if e.type == pygame.QUIT:
                 running = False
+            elif e.type == pygame.KEYDOWN and e.key == pygame.K_F11:
+                pygame.display.toggle_fullscreen()
+            elif panel:
+                if not panel.handle(e):
+                    panel = None
+                    set_cursor(False)
+            elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+                key = hit_test(e.pos)
+                if key:
+                    panel = open_panel(screen, key, load_font)
             elif e.type == pygame.KEYDOWN:
                 if e.key == pygame.K_ESCAPE:
                     running = False
@@ -368,11 +430,21 @@ def run(max_frames=None):
                 elif e.key == pygame.K_o:
                     show_orbits = not show_orbits
 
+        if panel:  # saat panel terbuka, animasi latar berhenti sementara
+            panel.draw(screen)
+            pygame.display.flip()
+            clock.tick(FPS)
+            frames += 1
+            if max_frames and frames >= max_frames:
+                break
+            continue
+
         if not paused:
             t += speed / FPS  # timeline animasi: 1 frame = speed/FPS detik
 
         # translasi seluruh tata surya (melayang pelan kiri-kanan)
         center = (W / 2 + 35 * math.sin(0.15 * t), H / 2)
+        HITS.clear()
 
         # Z0: background
         screen.blit(background, (0, 0))
@@ -400,11 +472,25 @@ def run(max_frames=None):
             if pos[1] > center[1]:
                 draw_planet(screen, p, pos, t, font, show_labels)
 
-        # Z7: HUD
+        # Z7: sorotan benda yang ditunjuk mouse (lingkaran Midpoint) + petunjuk klik
+        new_hover = hit_test(pygame.mouse.get_pos())
+        if new_hover != hover:
+            hover = new_hover
+            set_cursor(bool(hover))
+        if hover:
+            hx, hy, hr = HITS[hover]
+            for qx, qy in circle_points(hr):
+                put_pixel(screen, round(hx + qx), round(hy + qy), (255, 255, 255))
+            tip = font.render(BODIES[hover]["name"] + " - klik untuk penjelasan materi", True, (255, 220, 110))
+            screen.blit(tip, (min(round(hx) + 14, W - tip.get_width() - 8), max(8, round(hy) - hr - 22)))
+
+        # Z8: HUD
         screen.blit(big.render("Tata Surya di Galaksi Bima Sakti", True, (235, 240, 255)), (16, 12))
         info = f"FPS {clock.get_fps():.0f}  |  Kecepatan x{speed:.2f}" + ("  |  PAUSE" if paused else "")
         screen.blit(font.render(info, True, (160, 175, 200)), (16, 42))
-        hint = "SPASI: pause   ATAS/BAWAH: kecepatan   L: label   O: orbit   ESC: keluar"
+        screen.blit(font.render("Klik Matahari, planet, atau Bulan untuk melihat penjelasan warna, material, dan tekstur",
+                                True, (255, 220, 110)), (16, 62))
+        hint = "SPASI: pause   ATAS/BAWAH: kecepatan   L: label   O: orbit   F11: layar penuh   ESC: keluar"
         screen.blit(font.render(hint, True, (130, 145, 170)), (16, H - 26))
         note = font.render("*Ukuran dan jarak tidak sesuai skala", True, (130, 145, 170))
         screen.blit(note, (W - note.get_width() - 16, H - 26))
@@ -419,3 +505,4 @@ def run(max_frames=None):
 
 if __name__ == "__main__":
     run()
+
